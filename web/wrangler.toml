@@ -1,0 +1,8 @@
+name = "llm-spelling-human"
+compatibility_date = "2024-09-23"
+pages_build_output_dir = "public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "llm-spelling-responses"
+database_id = "0fc01aec-508d-4ea9-b61b-e40de1b23f66"

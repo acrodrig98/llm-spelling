@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python run_sweep.py --help)",
+      "Bash(python -c \":*)",
+      "Bash(wc -l /Users/antoniorodriguez/Documents/llm-spelling/results/*.csv)",
+      "Bash(du -h /Users/antoniorodriguez/Documents/llm-spelling/results/*.csv)",
+      "WebFetch(domain:www.inceptionlabs.ai)",
+      "WebFetch(domain:docs.inceptionlabs.ai)",
+      "WebFetch(domain:platform.inceptionlabs.ai)",
+      "WebFetch(domain:medium.com)",
+      "WebFetch(domain:mastra.ai)",
+      "Bash(python -:*)",
+      "WebFetch(domain:artificialanalysis.ai)",
+      "Bash(python /Users/antoniorodriguez/Documents/llm-spelling/replot.py)",
+      "WebFetch(domain:developers.openai.com)",
+      "WebFetch(domain:platform.openai.com)",
+      "WebFetch(domain:help.openai.com)"
+    ]
+  }
+}

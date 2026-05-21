@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\caption{Error taxonomy by subject. Each row aggregates incorrect predictions across all trials with $\varepsilon \ge 0.20$ (the regime where errors are common). $N$ is the number of incorrect predictions; categories sum to 100\,\%. \emph{Near}: $|\mathrm{pred}-\mathrm{gold}| \le 1$. \emph{Magnitude}: differ by $\ge 1$ order of magnitude. \emph{Plausible}: the predicted answer is the gold answer of a different question whose original text is closer to the corrupted prompt than the original question's. \emph{Other}: residual.}
+\label{tab:errors}
+\begin{tabular}{lrcccc}
+\toprule
+Subject & $N$ & Near & Magnitude & Plausible & Other \\
+\midrule
+GPT-4o & 3994 & 4.8\% & 37.9\% & 0.5\% & 56.8\% \\
+GPT-4o-mini & 918 & 11.2\% & 14.1\% & 0.9\% & 73.9\% \\
+Jamba-Mini & 957 & 6.7\% & 16.9\% & 0.4\% & 76.0\% \\
+Mercury-2 & 3989 & 4.1\% & 38.7\% & 0.5\% & 56.6\% \\
+Llama-3.3-70B & 4890 & 5.7\% & 25.0\% & 0.9\% & 68.3\% \\
+Human & 38 & 15.8\% & 23.7\% & 0.0\% & 60.5\% \\
+\bottomrule
+\end{tabular}
+\end{table}

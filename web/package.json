@@ -1,0 +1,12 @@
+{
+  "name": "llm-spelling-human",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "^3.0.0"
+  },
+  "scripts": {
+    "dev": "npx wrangler pages dev public --d1=DB --d1-persist-to=.d1",
+    "deploy": "npx wrangler pages deploy public --project-name=llm-spelling-human"
+  }
+}

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Can You Read Garbled Math?</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="card">
+    <h1>Can you read garbled arithmetic?</h1>
+    <p>
+      We randomly scramble the spelling of arithmetic questions and ask both
+      <strong>AI models and humans</strong> to answer them. This experiment
+      measures how accuracy degrades as corruption increases.
+    </p>
+
+    <p>
+      You'll see <strong>19 questions</strong>, each with a different level of
+      character noise. Answer as best you can — no calculators needed, these are
+      simple arithmetic problems.
+    </p>
+
+    <p>Some examples of what you might see:</p>
+    <ul class="example-list">
+      <li>two plus three<span class="eps-badge">ε = 0.00</span></li>
+      <li>twq pluz thrde<span class="eps-badge">ε = 0.10</span></li>
+      <li>xwb pquz thrne<span class="eps-badge">ε = 0.25</span></li>
+      <li>xkg rqbz nvmoe<span class="eps-badge">ε = 0.45</span></li>
+    </ul>
+
+    <div class="divider"></div>
+
+    <p style="font-size:0.85rem">
+      Your answers are collected anonymously for research purposes only.
+      No personal information is stored.
+    </p>
+
+    <button class="btn btn-primary" id="start-btn" onclick="startExperiment()" style="width:100%;margin-top:0.5rem">
+      Start (19 questions)
+    </button>
+  </div>
+
+  <footer>
+    LLM Spelling Phase Transitions &mdash; Human Experiment
+  </footer>
+
+  <script>
+    async function startExperiment() {
+      const btn = document.getElementById("start-btn");
+      btn.disabled = true;
+      btn.textContent = "Setting up…";
+
+      try {
+        const res = await fetch("/api/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_agent: navigator.userAgent }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        sessionStorage.setItem("session_id", data.session_id);
+        sessionStorage.setItem("questions", JSON.stringify(data.questions));
+        sessionStorage.setItem("current_index", "0");
+        window.location.href = "/experiment.html";
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Start (19 questions)";
+        alert("Could not start session: " + e.message);
+      }
+    }
+  </script>
+</body>
+</html>

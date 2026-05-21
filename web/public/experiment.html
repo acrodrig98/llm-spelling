@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Experiment — Garbled Math</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="card">
+    <!-- Progress -->
+    <div class="progress-wrap">
+      <div class="progress-label">
+        <span id="q-label">Question 1 of 19</span>
+        <span id="score-label">Score: 0 / 0</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- Question -->
+    <div class="question-box">
+      <div class="question-text" id="question-text">…</div>
+    </div>
+
+    <!-- Answer -->
+    <div class="answer-row">
+      <input type="number" id="answer-input" placeholder="Your answer"
+             autocomplete="off" autofocus>
+      <button class="btn btn-primary" id="submit-btn" onclick="submitAnswer()">Submit</button>
+    </div>
+    <div style="text-align:right;margin-top:0.5rem">
+      <button class="btn btn-ghost" onclick="skipQuestion()">Skip</button>
+    </div>
+
+    <!-- Feedback -->
+    <div class="feedback" id="feedback"></div>
+  </div>
+
+  <footer>
+    LLM Spelling Phase Transitions &mdash; Human Experiment
+  </footer>
+
+  <script>
+    // ── State ──────────────────────────────────────────────────────────────────
+    const sessionId = sessionStorage.getItem("session_id");
+    const questions = JSON.parse(sessionStorage.getItem("questions") || "null");
+    let currentIndex = parseInt(sessionStorage.getItem("current_index") || "0", 10);
+    let score = 0;
+    let questionStartTime = Date.now();
+
+    if (!sessionId || !questions) {
+      // Session missing — redirect back to start
+      window.location.href = "/";
+    }
+
+    // ── Render ─────────────────────────────────────────────────────────────────
+    function render() {
+      const q = questions[currentIndex];
+      document.getElementById("question-text").textContent = q.corrupted_question;
+      document.getElementById("q-label").textContent =
+        `Question ${currentIndex + 1} of ${questions.length}`;
+      document.getElementById("score-label").textContent =
+        `Score: ${score} / ${currentIndex}`;
+      const pct = (currentIndex / questions.length) * 100;
+      document.getElementById("progress-fill").style.width = pct + "%";
+      document.getElementById("answer-input").value = "";
+      document.getElementById("answer-input").focus();
+      document.getElementById("feedback").className = "feedback";
+      document.getElementById("submit-btn").disabled = false;
+      questionStartTime = Date.now();
+    }
+
+    // ── Submit ─────────────────────────────────────────────────────────────────
+    async function submitAnswer() {
+      const input = document.getElementById("answer-input");
+      const raw = input.value.trim();
+      const pred = raw === "" ? null : parseInt(raw, 10);
+      if (raw !== "" && isNaN(pred)) { input.focus(); return; }
+      await recordAnswer(pred);
+    }
+
+    async function skipQuestion() {
+      await recordAnswer(null);
+    }
+
+    async function recordAnswer(pred) {
+      document.getElementById("submit-btn").disabled = true;
+      const responseTimeMs = Date.now() - questionStartTime;
+
+      let isCorrect = false;
+      let gold = null;
+      try {
+        const res = await fetch("/api/response", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            question_index: currentIndex,
+            pred: pred,
+            response_time_ms: responseTimeMs,
+          }),
+        });
+        const data = await res.json();
+        isCorrect = data.is_correct;
+        gold = data.gold;
+      } catch (e) {
+        // Network error — continue anyway, answer won't be stored
+      }
+
+      // Show feedback
+      const fb = document.getElementById("feedback");
+      if (pred === null) {
+        fb.className = "feedback skip";
+        fb.textContent = `Skipped — the answer was ${gold ?? "?"}`;
+      } else if (isCorrect) {
+        score++;
+        fb.className = "feedback correct";
+        fb.textContent = `✓ Correct! (${gold})`;
+      } else {
+        fb.className = "feedback wrong";
+        fb.textContent = `✗ Incorrect — the answer was ${gold ?? "?"}`;
+      }
+
+      currentIndex++;
+      sessionStorage.setItem("current_index", String(currentIndex));
+
+      if (currentIndex >= questions.length) {
+        // All done — complete session and navigate to results
+        setTimeout(finishSession, 900);
+      } else {
+        setTimeout(render, 900);
+      }
+    }
+
+    async function finishSession() {
+      try {
+        const res = await fetch("/api/complete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+        const data = await res.json();
+        sessionStorage.setItem("results", JSON.stringify(data));
+      } catch (e) {
+        // Fallback: store local score
+        sessionStorage.setItem("results", JSON.stringify({
+          total: questions.length,
+          correct: score,
+          answers: [],
+        }));
+      }
+      window.location.href = "/results.html";
+    }
+
+    // ── Keyboard shortcut: Enter to submit ────────────────────────────────────
+    document.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        const btn = document.getElementById("submit-btn");
+        if (!btn.disabled) submitAnswer();
+      }
+    });
+
+    // ── Init ───────────────────────────────────────────────────────────────────
+    render();
+  </script>
+</body>
+</html>

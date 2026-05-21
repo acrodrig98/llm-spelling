@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Your Results — Garbled Math</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="card">
+    <h2>Your Results</h2>
+
+    <div class="results-grid">
+      <div class="stat-box">
+        <div class="stat-value" id="stat-correct">—</div>
+        <div class="stat-label">Correct answers</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-value" id="stat-pct">—</div>
+        <div class="stat-label">Accuracy</div>
+      </div>
+    </div>
+
+    <!-- Per-question breakdown -->
+    <h2 style="font-size:1rem;margin-bottom:0.75rem">Accuracy vs. Corruption Level</h2>
+    <svg class="chart" id="chart" viewBox="0 0 520 220"></svg>
+
+    <div class="divider"></div>
+
+    <p style="font-size:0.85rem">
+      The chart shows your accuracy at each corruption level (ε).
+      As ε increases, letters become more scrambled and accuracy tends to drop.
+    </p>
+
+    <div id="answer-list" style="margin-top:1rem;font-size:0.85rem"></div>
+
+    <div style="display:flex;gap:0.75rem;margin-top:1.5rem">
+      <button class="btn btn-primary" onclick="tryAgain()" style="flex:1">Try Again</button>
+      <a class="btn btn-secondary" href="/" style="flex:1;text-align:center;line-height:2.2">Home</a>
+    </div>
+  </div>
+
+  <footer>LLM Spelling Phase Transitions &mdash; Human Experiment</footer>
+
+  <script>
+    const results = JSON.parse(sessionStorage.getItem("results") || "null");
+
+    if (!results) {
+      window.location.href = "/";
+    }
+
+    const { total, correct, answers } = results;
+    document.getElementById("stat-correct").textContent = `${correct}/${total}`;
+    document.getElementById("stat-pct").textContent =
+      total > 0 ? Math.round((correct / total) * 100) + "%" : "—";
+
+    // ── Per-question answer list ───────────────────────────────────────────────
+    if (answers && answers.length > 0) {
+      const container = document.getElementById("answer-list");
+      container.innerHTML = "<strong style='color:var(--text)'>Question breakdown:</strong>";
+      const ul = document.createElement("ul");
+      ul.style.cssText = "list-style:none;margin-top:0.5rem;display:grid;gap:0.3rem";
+      answers.forEach((a, i) => {
+        const li = document.createElement("li");
+        const epsStr = a.eps !== undefined ? ` (ε=${parseFloat(a.eps).toFixed(3)})` : "";
+        const correct = a.is_correct;
+        li.style.cssText = `padding:0.4rem 0.6rem;border-radius:6px;
+          background:${correct ? "#1a3327" : "#2d1a1a"};
+          color:${correct ? "var(--correct)" : "var(--wrong)"};
+          font-family:var(--mono);font-size:0.78rem`;
+        const predStr = a.pred != null ? a.pred : "skipped";
+        li.textContent = `Q${i+1}${epsStr}: "${a.corrupted_question}" → you said ${predStr}, answer: ${a.gold}`;
+        ul.appendChild(li);
+      });
+      container.appendChild(ul);
+    }
+
+    // ── SVG accuracy chart ────────────────────────────────────────────────────
+    // Plot individual question dots: x = eps, y = correct/wrong
+    if (answers && answers.length > 0) {
+      const W = 520, H = 220;
+      const PAD = { top: 20, right: 20, bottom: 40, left: 45 };
+      const iW = W - PAD.left - PAD.right;
+      const iH = H - PAD.top - PAD.bottom;
+
+      const svg = document.getElementById("chart");
+
+      const xMin = 0, xMax = 0.45;
+      const scaleX = eps => PAD.left + ((eps - xMin) / (xMax - xMin)) * iW;
+      const scaleY = v   => PAD.top  + (1 - v) * iH;
+
+      // Axes
+      const line = (x1, y1, x2, y2, color="#2e3148", w=1) =>
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${w}"/>`;
+      let markup = "";
+      markup += line(PAD.left, PAD.top, PAD.left, PAD.top + iH, "#7b7e9e");
+      markup += line(PAD.left, PAD.top + iH, PAD.left + iW, PAD.top + iH, "#7b7e9e");
+
+      // Grid lines at y=0, 0.5, 1.0
+      for (const v of [0, 0.5, 1.0]) {
+        const y = scaleY(v);
+        markup += line(PAD.left, y, PAD.left + iW, y, "#2e3148");
+        markup += `<text x="${PAD.left - 6}" y="${y + 4}" font-size="10" fill="#7b7e9e" text-anchor="end">${v.toFixed(1)}</text>`;
+      }
+
+      // X axis ticks
+      for (const eps of [0, 0.1, 0.2, 0.3, 0.4]) {
+        const x = scaleX(eps);
+        markup += `<text x="${x}" y="${PAD.top + iH + 16}" font-size="10" fill="#7b7e9e" text-anchor="middle">${eps.toFixed(2)}</text>`;
+        markup += line(x, PAD.top + iH, x, PAD.top + iH + 4, "#7b7e9e");
+      }
+
+      // Axis labels
+      markup += `<text x="${PAD.left + iW/2}" y="${H - 4}" font-size="11" fill="#7b7e9e" text-anchor="middle">Corruption rate ε</text>`;
+      markup += `<text x="12" y="${PAD.top + iH/2}" font-size="11" fill="#7b7e9e" text-anchor="middle" transform="rotate(-90,12,${PAD.top + iH/2})">Correct</text>`;
+
+      // Dots
+      for (const a of answers) {
+        const x = scaleX(a.eps);
+        const y = scaleY(a.is_correct ? 1 : 0);
+        const color = a.is_correct ? "#4caf82" : "#e05c5c";
+        markup += `<circle cx="${x}" cy="${y}" r="5" fill="${color}" fill-opacity="0.85" stroke="${color}" stroke-width="1.5"/>`;
+      }
+
+      svg.innerHTML = markup;
+    }
+
+    function tryAgain() {
+      sessionStorage.clear();
+      window.location.href = "/";
+    }
+  </script>
+</body>
+</html>

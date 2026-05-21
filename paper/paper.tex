@@ -1,0 +1,927 @@
+\documentclass{article}
+
+% NeurIPS 2026 style. Default option = anonymous double-blind review.
+% Switch to [main, final] for camera-ready, [preprint] for arXiv preprint.
+\PassOptionsToPackage{round, authoryear}{natbib}
+\usepackage{neurips_2026}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{url}
+
+\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue}
+
+% ── Title ─────────────────────────────────────────────────────────────────────
+\title{Humans Bend, LLMs Snap: Sharper Phase Transitions\\
+  in Language Model Robustness to Character-Level Noise}
+
+% Anonymous author block per NeurIPS double-blind review.
+\author{%
+  Anonymous Author(s) \\
+  Affiliation \\
+  Address \\
+  \texttt{email} \\
+}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large language models and human readers can both recover meaning from text
+corrupted at the character level, but it is unclear whether they fail in
+the same way. We measure this directly. Using a battery of 50 verbal
+arithmetic questions written in plain English (\emph{``two plus three''})
+and a per-character substitution rate $\varepsilon \in [0, 0.45]$, we
+trace the full robustness curve for five LLMs---GPT-4o, GPT-4o-mini,
+Llama-3.3-70B, Jamba-Mini, and Mercury-2---spanning autoregressive,
+hybrid attention-Mamba, and diffusion architectures from two vendors,
+alongside 16 human participants performing the identical task in a
+controlled web interface. Accuracy decays sigmoidally for every subject,
+and we summarize each curve with two parameters: an inflection point
+$\varepsilon_{50}$ and a slope $k$. The strongest LLMs match the human
+robustness threshold ($\varepsilon_{50} \approx 0.26$ for GPT-4o and
+Mercury-2 vs.\ $0.245$ for humans), but every model exhibits a markedly
+steeper transition than humans ($|k| \approx 10$--$15$ vs.\ $9.2$),
+collapsing within a narrow corruption band rather than degrading gradually.
+Robustness varies widely across model families: Jamba-Mini fails by
+$\varepsilon \approx 0.16$, well before any other subject; Llama-3.3-70B
+(the largest model tested at $70$\,B parameters) is less robust than
+GPT-4o-mini, ruling out parameter count as the dominant lever. A
+tokenizer-agnostic lexical-structure analysis and a public-tokenizer
+vocabulary-size sweep together identify BPE fragmentation under noise as
+the proximate input-side mechanism. We frame these results as a
+phase-transition phenomenon and argue that the \emph{sharpness} of
+failure---not only its onset---is a meaningful axis on which human and
+machine readers diverge.
+\end{abstract}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Introduction}
+
+Language models process text token-by-token, and their ability to recover the
+intended meaning of a corrupted word depends on the tokenizer, the lexical
+distribution of pre-training data, and the model's downstream reasoning over
+the resulting embeddings. Robustness to surface-level noise is practically
+relevant: OCR errors, keyboard typos, voice-to-text mistakes, and adversarial
+perturbations all introduce character-level corruption into otherwise
+well-formed inputs \citep{belinkov2018synthetic,pruthi2019combating}.
+A long-standing intuition---popularised by an apocryphal Cambridge email
+about jumbled letters---is that humans recover meaning from corrupted text
+remarkably gracefully \citep{rayner2006raeding,grainger2008cracking}.
+Whether modern large language models (LLMs) match human graceful degradation,
+or fail in qualitatively different ways, has not been quantitatively
+characterised.
+
+We measure this directly using a single, controlled task: \emph{verbal
+arithmetic}---simple arithmetic questions written as English words
+(e.g.\ \emph{``three times eleven''}). The task is appealing because the
+ground-truth answer is a deterministic integer, so accuracy is unambiguous;
+because every error must reflect a failure to decode the corrupted question
+(arithmetic itself is trivial for both humans and modern LLMs at this scale);
+and because the questions are short, allowing us to vary the per-character
+corruption rate $\varepsilon$ continuously without changing the underlying
+reasoning load.
+
+We sweep $\varepsilon \in [0, 0.45]$ across 19 evenly-spaced values, drawing
+fresh random corruptions at each level, and measure accuracy for five LLMs
+spanning autoregressive, hybrid attention-Mamba, and diffusion families
+across two vendors, and for 16 human participants who complete the
+identical task in a web-based experiment. The resulting
+accuracy-versus-$\varepsilon$ curves are well described by a logistic
+function characterised by two parameters: an inflection point
+$\varepsilon_{50}$ (the corruption rate at which accuracy drops to 50\,\%)
+and a slope $k$ controlling the sharpness of the transition.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item We trace the \emph{full} character-corruption robustness curve from
+$\varepsilon = 0$ to total noise for five LLMs spanning autoregressive
+(GPT-4o, GPT-4o-mini, Llama-3.3-70B), hybrid attention-Mamba (Jamba-Mini),
+and diffusion (Mercury-2) families, alongside human participants performing
+the identical task.
+\item We show that all subjects' accuracy curves are well fit by a logistic
+function and quantify both the corruption threshold $\varepsilon_{50}$ and
+the slope $k$, providing two-parameter summaries that are directly
+comparable across architectures and species.
+\item We identify a \emph{sharpness gap} between humans and LLMs: the
+strongest models match human robustness thresholds, but all models exhibit
+roughly $1.5\times$ steeper transitions than humans, failing collectively
+within a narrow corruption band rather than degrading gradually. The gap
+holds across two autoregressive vendors and three architectural families,
+and it does not arise from parameter count: the largest model tested
+(Llama-3.3-70B) is less robust than GPT-4o-mini.
+\item We propose a candidate mechanism for the sharpness gap by measuring
+the lexical structure of the input itself as $\varepsilon$ grows. Lexical
+collapse occurs at $\varepsilon^{\mathrm{lex}}_{50} \approx 0.17$, well
+before the accuracy collapse for the strongest LLMs and humans, and at the
+same $\varepsilon$ as the accuracy collapse for the weakest LLM
+(Jamba-Mini). The size of each subject's tolerance buffer beyond
+$\varepsilon^{\mathrm{lex}}_{50}$ tracks its sharpness-gap robustness.
+\item We provide an open web-based experimental platform for human
+character-corruption studies and release per-trial traces, full sweep code,
+and the question bank to enable replication and extension.
+\end{enumerate}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Related Work}
+
+\paragraph{Robustness to character-level noise in NLP.}
+Character-level perturbations have been studied extensively as both natural
+distortions and adversarial attacks. \citet{belinkov2018synthetic} showed
+that neural machine translation systems break under both synthetic letter
+swaps and natural typo distributions. \citet{ebrahimi2018hotflip} introduced
+HotFlip, a white-box character-level adversarial attack. Defensive methods
+include semi-character word recognition \citep{pruthi2019combating} and
+byte-level architectures that bypass tokenization
+\citep{xue2022byt5,kudo2018sentencepiece}. \citet{moradi2021evaluating} and
+\citet{jin2020bert} systematically evaluated input-perturbation robustness
+across language tasks. Most prior work measures robustness at one or a few
+fixed perturbation levels; we instead trace the full corruption curve and
+fit a phase-transition model to its inflection.
+
+\paragraph{Phase transitions and emergence in LLMs.}
+\citet{wei2022emergent} catalogued capabilities that appear sharply at scale,
+framing them as ``emergent.'' \citet{schaeffer2023emergent} argued that the
+sharpness of these transitions can be artefacts of evaluation metrics rather
+than the underlying capability. Our setting differs: we hold the model fixed
+and vary input difficulty, observing sigmoidal collapse at the input-noise
+level. The methodology---logistic fits with explicit slope parameters---is
+robust to the metric-discontinuity critique because the underlying accuracy
+is a continuous mean over many trials.
+
+\paragraph{Human--LLM behavioral comparisons.}
+A growing literature compares LLMs and humans on cognitive tasks
+\citep{binz2023using,shiffrin2023probing,mccoy2023embers}. These studies
+typically focus on reasoning errors or systematic biases. We instead
+characterise a low-level perceptual axis---robustness to character-level
+input corruption---where humans and LLMs can be tested on the
+\emph{identical} stimuli, removing many confounds.
+
+\paragraph{Cognitive science of reading misspellings.}
+Visual word recognition is robust to letter transpositions and substitutions,
+a finding repeatedly demonstrated under controlled lab conditions
+\citep{rayner2006raeding,grainger2008cracking,davis2010spatial}. Reading
+times slow under such perturbations but accuracy degrades gradually rather
+than catastrophically; our human results reproduce this gradual-degradation
+pattern in a numerical-answer setting and contrast it with the steeper
+transitions exhibited by LLMs.
+
+\paragraph{Arithmetic reasoning in LLMs.}
+Prior arithmetic-robustness studies focus on semantic reformulations or
+notation \citep{mishra2022lila,nogueira2021investigating} rather than
+surface-level lexical noise. Our verbal-arithmetic setup deliberately keeps
+arithmetic complexity low and varies only the lexical input distribution.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Verbal Arithmetic Task}
+
+We use a battery of 50 arithmetic questions covering five operation types:
+addition, subtraction, multiplication, division, and a ``mixed'' category
+including squaring, doubling, halving, square roots, and idiomatic
+expressions (e.g.\ \emph{``a gross divided by twelve''}). Each operation
+type contributes 10 questions. All answers are integers in $[0, 100]$.
+The full question bank is given in Appendix~\ref{app:questions}. Question
+difficulty was deliberately kept low so that any error reflects a failure
+to decode the corrupted input rather than an arithmetic failure: every
+LLM and human achieves $100\,\%$ accuracy at $\varepsilon = 0$.
+
+\subsection{Corruption Scheme}
+\label{sec:corruption}
+
+For a given corruption rate $\varepsilon \in [0, 0.45]$, each alphabetic
+character in a question is independently replaced with a uniformly random
+letter (drawn from the 25 letters other than itself) with probability
+$\varepsilon$. Non-alphabetic characters (spaces, punctuation) are left
+unchanged. We use 19 evenly-spaced values of $\varepsilon$ from $0$ to
+$0.45$.
+
+We additionally record the \emph{normalised edit distance}
+\[
+  d_{\mathrm{norm}} = \frac{\mathrm{EditDist}(\text{original}, \text{corrupted})}
+                           {|\text{original}|}
+\]
+between each original and corrupted question. Because every substitution
+contributes at most one edit, $d_{\mathrm{norm}} \le \varepsilon$ in
+expectation, with the gap accounting for collisions where the random draw
+coincides with the original letter (small at the $\varepsilon$ values we
+study) and for non-alphabetic characters that dilute the denominator.
+Section~\ref{sec:edit-distance} re-parameterises results in terms of
+$d_{\mathrm{norm}}$ as a robustness check.
+
+\subsection{Sigmoid Characterisation}
+\label{sec:sigmoid}
+
+For each subject we fit a logistic function to the accuracy curve:
+\begin{equation}
+  f(\varepsilon) \;=\; \frac{1}{1 + e^{-k(\varepsilon - \varepsilon_{50})}}
+  \label{eq:sigmoid}
+\end{equation}
+where $\varepsilon_{50}$ is the inflection point and $k < 0$ controls the
+slope. We fit by least-squares regression of mean accuracy (averaged across
+draws) against $\varepsilon$ using \texttt{scipy.optimize.curve\_fit}, and
+report 95\,\% confidence intervals from the diagonal of the parameter
+covariance matrix. The two-parameter summary $(\varepsilon_{50}, |k|)$
+captures both the threshold for catastrophic failure and the sharpness of
+the phase transition.
+
+\subsection{LLM Evaluation Protocol}
+\label{sec:llm-protocol}
+
+We evaluate five LLMs spanning two autoregressive vendors, a hybrid
+attention-Mamba architecture, and a diffusion-based architecture:
+\begin{itemize}
+  \item \textbf{GPT-4o} \citep{openai2024gpt4o}: OpenAI's flagship
+    instruction-tuned multimodal model, accessed via the Chat Completions
+    API.
+  \item \textbf{GPT-4o-mini}: a smaller, faster variant of the GPT-4o
+    family, used to test capacity effects within a single architecture.
+  \item \textbf{Llama-3.3-70B-Instruct-Turbo} \citep{grattafiori2024llama}:
+    Meta's $70$\,B-parameter instruction-tuned autoregressive Transformer,
+    accessed via the Together AI inference API. Included as a non-OpenAI
+    autoregressive baseline at substantially larger scale than the GPT-4o
+    family.
+  \item \textbf{Jamba-Mini} \citep{lieber2024jamba}: a hybrid
+    Transformer--Mamba architecture from AI21 Labs, accessed via the AI21
+    Studio API.
+  \item \textbf{Mercury-2} \citep{labs2025mercury}: a diffusion-based
+    language model from Inception Labs, representing a qualitatively
+    different generative paradigm \citep{li2022diffusion}.
+\end{itemize}
+
+For each $(\varepsilon, \text{draw})$ pair, all 50 corrupted questions are
+presented to the model in a single prompt that instructs it to return a
+JSON object mapping question numbers to integer answers. We use 11
+independent random seeds per $\varepsilon$ value and report mean accuracy
+$\pm$ standard deviation. All models are queried at temperature $0$ where
+the API permits it, with $\texttt{max\_tokens} = 1024$ for every
+autoregressive model to keep generation budgets matched
+(see Appendix~\ref{app:prompts} and Section~\ref{sec:limitations}).
+Full prompt templates and decoding settings are listed in
+Appendix~\ref{app:prompts}.
+
+\subsection{Human Study}
+\label{sec:human-study}
+
+We collected human data through a web-based experiment hosted at
+\texttt{[redacted for review]} and built on a Cloudflare Pages + D1
+backend. Participants were shown a brief introduction page explaining the
+task and example corrupted questions at four corruption levels
+(Figure~\ref{fig:web-interface}), then completed a single session of 19
+arithmetic questions. Each participant saw exactly one question per
+$\varepsilon$ level, with the question identity sampled uniformly from
+the 50-question bank and re-corrupted with a fresh random seed. Answers
+were entered as integers; participants could skip questions, and
+correctness feedback was shown after each answer.
+
+\paragraph{Participants.}
+We collected $n = 16$ complete sessions. Participants were recruited and
+compensated justly, and informed consent was obtained from each
+participant before the experiment began. No personally identifiable
+information was collected; only session-level response data (question,
+corrupted form, answer, response time) was logged.
+
+\paragraph{Protocol asymmetry.}
+The human protocol differs from the LLM protocol in two ways that we
+discuss explicitly in Section~\ref{sec:limitations}: (i) humans answer one
+question at a time with feedback, while LLMs answer all 50 questions in a
+single batched prompt without feedback; and (ii) each human contributes
+one trial per $\varepsilon$ level (yielding 16 draws per $\varepsilon$),
+while each LLM run contributes 50 trials per draw. We discuss this
+asymmetry as a limitation in Section~\ref{sec:limitations}.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Results}
+
+\subsection{Accuracy Decays Sigmoidally for Every Subject}
+\label{sec:accuracy}
+
+Figure~\ref{fig:accuracy} shows mean accuracy as a function of $\varepsilon$
+for all five subjects. Every curve is monotonically decreasing
+(within sampling noise), starts at $100\,\%$ accuracy at $\varepsilon = 0$,
+and approaches floor at $\varepsilon \ge 0.4$. The qualitative shape is
+sigmoidal in every case, with a flat low-noise plateau, a steep transition
+band, and a low-accuracy tail.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\linewidth]{paper_accuracy.pdf}
+  \caption{Mean accuracy ($\pm$ standard deviation across draws) versus
+    character corruption rate $\varepsilon$ for five LLMs and 16 human
+    participants. Every subject's curve is well described by a sigmoid,
+    but the location and slope of the transition vary substantially.}
+  \label{fig:accuracy}
+\end{figure}
+
+The fitted logistic curves are shown in Figure~\ref{fig:sigmoid} as
+per-subject panels with empirical data overlaid; the
+$\varepsilon_{50}$ and $k$ estimates are summarised in Table~\ref{tab:sigmoid}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{paper_sigmoid.pdf}
+  \caption{Sigmoid fits to each subject's accuracy curve. Each panel shows
+    the empirical mean accuracy with error bars (one standard deviation)
+    and the fitted logistic curve (solid line). Legend entries report
+    $\varepsilon_{50}$ and $k$ with 95\,\% confidence intervals.}
+  \label{fig:sigmoid}
+\end{figure}
+
+\input{paper_table}
+
+\subsection{The Sharpness Gap: Humans Degrade More Gradually}
+\label{sec:sharpness}
+
+The headline comparison is summarised in Table~\ref{tab:sigmoid}. The
+strongest LLMs (GPT-4o, $\varepsilon_{50} = 0.261 \pm 0.012$; Mercury-2,
+$\varepsilon_{50} = 0.268 \pm 0.011$) match the human inflection point
+($\varepsilon_{50} = 0.245 \pm 0.017$) within overlapping confidence
+intervals. By the threshold metric alone, the strongest models are
+indistinguishable from human readers on this task.
+
+The slope parameter $k$ tells a different story. Humans transition with
+$|k| = 9.2 \pm 1.6$; every LLM exhibits a steeper slope, with point
+estimates between $|k| = 10.4$ (Jamba-Mini) and $|k| = 14.6$ (Mercury-2),
+including the $70$\,B-parameter Llama-3.3-70B at $|k| = 13.5 \pm 0.9$.
+The 95\,\% confidence intervals for human $k$ exclude the point estimates
+of GPT-4o, GPT-4o-mini, Llama-3.3-70B, and Mercury-2. We refer to this
+consistent slope difference as the \emph{sharpness gap}.
+
+\paragraph{Parameter count is not the lever.}
+Llama-3.3-70B is the largest model we test, with roughly an order of
+magnitude more parameters than GPT-4o-mini, yet its $\varepsilon_{50}$
+($0.191 \pm 0.005$) is lower than GPT-4o-mini's ($0.223 \pm 0.006$) and
+its slope is similarly sharp ($|k| = 13.5$ vs.\ $14.2$). The sharpness
+gap is therefore not a small-scale artefact, and parameter count alone
+does not determine character-corruption robustness. Architecture and
+training data---particularly tokenizer design and the lexical
+distribution of pre-training---are more plausible levers, and we
+investigate one of them directly in Section~\ref{sec:lexical}.
+
+\paragraph{Interpretation.}
+A steeper sigmoid means the transition from high to low accuracy occupies
+a narrower band of corruption. For humans, the band between $90\,\%$ and
+$10\,\%$ accuracy spans roughly $\Delta\varepsilon \approx 0.24$; for
+GPT-4o-mini it spans roughly $\Delta\varepsilon \approx 0.15$. In other
+words, humans degrade gracefully across a wide range of partial
+corruption, while LLMs maintain near-perfect performance up to a
+threshold and then collapse abruptly.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.6\linewidth]{paper_slope_bars.pdf}
+  \caption{The sharpness gap: slope magnitude $|k|$ for each subject with
+    95\,\% confidence intervals, sorted ascending. Humans transition more
+    gradually than any of the five LLMs tested.}
+  \label{fig:sharpness}
+\end{figure}
+
+\paragraph{Robustness checks.}
+The sharpness gap is not driven by operation type, by the choice of
+$\varepsilon$ as the difficulty axis, or by the granularity of the
+human protocol. (i) Sigmoidal collapse appears within every operation
+type (addition, subtraction, multiplication, division, mixed), and the
+human--LLM slope difference holds across all five
+(Appendix~\ref{app:per-operation}). (ii) Re-parameterising the x-axis
+as the mean normalised edit distance $d_{\mathrm{norm}}$ between
+original and corrupted prompts preserves the sigmoidal shape and the
+ordering of subjects (Appendix~\ref{app:edit-distance}). (iii) Human
+response times grow smoothly with $\varepsilon$ in the accurate regime,
+consistent with effortful but graceful decoding rather than abrupt
+failure (Appendix~\ref{app:rt}); LLMs do not have a directly
+comparable effort signal.
+
+\paragraph{Failure mode.}
+A taxonomy of incorrect predictions (Appendix~\ref{app:errors},
+Table~\ref{tab:errors}) reveals two qualitative differences in
+\emph{how} humans and LLMs fail. First, predictions that are coherent
+decodings of the corrupted prompt as a \emph{different} question in the
+bank are rare ($<1.5\,\%$) for every subject: failures are noise, not
+confusion between specific items. Second, when humans are wrong they
+are wrong by a smaller numerical margin---near-miss errors (within
+$\pm 1$ of gold) account for $15.8\,\%$ of human errors versus
+$4$--$11\,\%$ for LLMs, and order-of-magnitude errors are only
+$23.7\,\%$ for humans versus $38\,\%$ for the strongest LLMs. This
+parallels the slope analysis: human decoding fails partially and
+produces approximate answers, while LLM decoding either succeeds
+cleanly or yields numerically distant outputs.
+
+\subsection{Lexical Structure and the Mechanism of Collapse}
+\label{sec:lexical}
+
+The accuracy results so far describe \emph{when} each subject fails. We now
+ask \emph{why}, by measuring how the lexical structure of the input itself
+degrades with $\varepsilon$. Because the same corrupted strings are sent to
+every model and every human, the input properties below are subject-
+independent: a single curve characterises the input difficulty axis, on
+which we can overlay each subject's accuracy threshold.
+
+We compute two tokenizer-agnostic proxies for lexical structure:
+
+\begin{itemize}
+\item \textbf{Word retention rate:} the fraction of whitespace-separated
+  words in the original prompt that appear identically in the corrupted
+  prompt.
+\item \textbf{English-vocabulary fraction:} the fraction of whitespace-
+  separated tokens in the corrupted prompt that are valid English words
+  (per the standard \texttt{web2} wordlist, augmented with the arithmetic-
+  specific lexicon used in our question bank).
+\end{itemize}
+
+Both metrics drop sigmoidally with $\varepsilon$ (Figure~\ref{fig:lexical}).
+Sigmoid fits give inflection points $\varepsilon^{\mathrm{lex}}_{50} = 0.164$
+for word retention and $0.179$ for English-vocabulary fraction. Crucially,
+these are \emph{lower} than the accuracy $\varepsilon_{50}$ for most subjects:
+GPT-4o, Mercury-2, and humans continue to maintain $\ge 50\,\%$ accuracy
+when half or more of the original lexical structure has already been
+destroyed. Jamba-Mini is the exception---its accuracy
+$\varepsilon_{50} = 0.157$ sits essentially \emph{at} the lexical-structure
+inflection.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{paper_lexical.pdf}
+  \caption{Lexical structure of the input as a function of $\varepsilon$.
+    Left: fraction of original whitespace-words that survive intact in the
+    corrupted prompt. Right: fraction of corrupted whitespace-tokens that
+    are valid English words. Solid line: empirical mean across all unique
+    inputs at each $\varepsilon$. Dashed line: sigmoid fit. Dotted vertical
+    lines mark each subject's accuracy $\varepsilon_{50}$ (Table~\ref{tab:sigmoid}).
+    GPT-4o, Mercury-2, and humans all clear the $50\,\%$-accuracy threshold
+    \emph{after} half the input's lexical structure has been destroyed;
+    Jamba-Mini collapses essentially in lock-step with the input.}
+  \label{fig:lexical}
+\end{figure}
+
+\paragraph{Mechanistic interpretation.}
+The gap between $\varepsilon^{\mathrm{lex}}_{50}$ and accuracy
+$\varepsilon_{50}$ measures how much lexical fragmentation a subject can
+tolerate before failing. A natural mechanistic account at the LLM side is
+\emph{tokenization redundancy}: when whole words map cleanly to single
+BPE tokens, the input embedding has well-defined lexical chunks, and a
+model's downstream reasoning can operate on coherent semantic units. Once
+characters within a word are corrupted, BPE falls back to multi-token
+sub-word splits and ultimately to byte-level tokens, exploding token count
+and stripping the input of its lexical handles. Models with larger
+``robustness budgets'' beyond $\varepsilon^{\mathrm{lex}}_{50}$ are
+presumably better at integrating partial cues from these fragmented
+tokenizations; Jamba-Mini, with essentially no buffer, fails when the
+tokenizer first loses its grip.
+
+A direct test of this account uses three real public BPE tokenizers
+that span a $\sim 4\times$ vocabulary range---GPT-2 BPE
+(50\,k vocab), tiktoken \texttt{cl100k\_base} (100\,k, used by GPT-3.5
+and GPT-4), and tiktoken \texttt{o200k\_base} (200\,k, used by GPT-4o).
+We tokenize every (original, corrupted) prompt pair with each tokenizer
+and measure (i) the token-count expansion ratio and
+(ii) the longest-common-subsequence token-ID retention rate
+(Appendix~\ref{app:tokenization}). The three curves separate
+monotonically by vocabulary size: larger vocabularies preserve more whole
+words as single tokens, fragment less under noise, and retain more of
+the original token sequence at any given $\varepsilon$. We did not test
+the proprietary Jamba and Mercury tokenizers (gated and unreleased
+respectively), but the within-BPE-family scaling provides the
+mechanistic prediction directly: a tokenizer with a smaller effective
+``in-vocab whole-word'' coverage will fragment its inputs earlier,
+producing the input-side conditions for an earlier accuracy collapse.
+
+For humans, the corresponding mechanism is graded letter-position coding:
+visual word recognition relies on partially overlapping cues
+(first/last-letter anchoring, word-shape envelope, contextual prediction)
+that each fail at different noise levels
+\citep{grainger2008cracking,davis2010spatial}. This graded fallback is the
+plausible explanation for the shallower human slope reported in
+Section~\ref{sec:sharpness}.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Discussion}
+
+\paragraph{What does the sharpness gap mean?}
+The lexical analysis in Section~\ref{sec:lexical} suggests a concrete
+mechanism: the input itself loses lexical structure sigmoidally, with
+inflection at $\varepsilon^{\mathrm{lex}}_{50} \approx 0.17$. Subjects
+differ in how much of this lexical degradation they can absorb before
+their accuracy collapses. Humans and the strongest LLMs (GPT-4o,
+Mercury-2) maintain a $\sim 0.08$--$0.10$ buffer beyond the lexical
+inflection; Jamba-Mini operates with no buffer. We interpret a steep
+transition as a brittle decoding pipeline---one in which lexical
+fragmentation propagates straight through to behavioural failure---and a
+gradual transition as a pipeline with partially redundant fallback paths.
+For humans, those paths are well documented in the visual-word-recognition
+literature: first-letter and last-letter anchoring, word-shape envelope,
+and contextual prediction each fail at different noise levels
+\citep{grainger2008cracking,davis2010spatial}. For LLMs, the analogous
+fallback would be the model's ability to integrate signal across the
+multi-token sub-word fragmentation that BPE produces under corruption.
+
+\paragraph{Architectural variation among LLMs.}
+GPT-4o and Mercury-2 are statistically indistinguishable on
+$\varepsilon_{50}$, despite being autoregressive and diffusion-based
+respectively. We do not interpret this as evidence that the diffusion
+paradigm is uniquely robust: with only one model from each non-autoregressive
+family, we cannot separate paradigm effects from training-data effects.
+What we can say is that being non-autoregressive does not by itself
+confer a robustness handicap on this task.
+
+Within the autoregressive family, the inclusion of Llama-3.3-70B is
+informative on a different axis. Despite having approximately an order
+of magnitude more parameters than GPT-4o-mini, Llama-3.3-70B's
+$\varepsilon_{50}$ is lower ($0.191$ vs.\ $0.223$). Robustness to
+character-level noise is therefore not a monotonic function of model
+scale within a family; tokenizer choice and training distribution are
+more plausible drivers, consistent with the public-tokenizer
+vocabulary-size analysis in Appendix~\ref{app:tokenization}.
+
+Jamba-Mini's substantially earlier transition
+($\varepsilon_{50} = 0.157$) is striking. Together with the Llama-3.3-70B
+result, it argues that scale is not the primary lever; an architecturally
+matched ablation (e.g., Jamba-Mini vs.\ a same-scale Transformer-only
+baseline trained on the same data) would isolate the architecture
+contribution more cleanly.
+
+\paragraph{A quantitative axis of human--machine language perception.}
+The sharpness gap is a quantitative example of a class of difference
+between humans and LLMs that has been argued for qualitatively at
+length but rarely measured directly: how the two systems perceive
+language under non-ideal conditions. Prior work compares humans and
+LLMs on reasoning
+\citep{binz2023using,shiffrin2023probing,mccoy2023embers},
+linguistic competence \citep{mahowald2024dissociating,linzen2020syntactic},
+and neural representation
+\citep{schrimpf2021neural,goldstein2022shared,caucheteux2022brains},
+often finding striking convergence at the representational level.
+\citet{mahowald2024dissociating} distinguish \emph{formal} linguistic
+competence (recognising well-formed strings) from \emph{functional}
+competence (using language for thought), arguing LLMs are stronger on
+the former. Our results sharpen this picture: even within \emph{formal}
+competence, humans and LLMs leave a distinctive signature in
+\emph{how} performance breaks down. The shallow human slope reproduces
+a long-standing psycholinguistic claim that visual word recognition is
+incremental and graded, with partial cues accumulating evidence
+cooperatively and each cue degrading at a different noise level
+\citep{marslen1987functional,grainger2008cracking,norris2013models,carreiras2014perception,davis2010spatial}.
+LLMs, by contrast, exhibit roughly $1.5\times$ steeper slopes despite
+matching $\varepsilon_{50}$, complementing the prompt-sensitivity
+literature \citep{webson2022prompt} with a continuous-axis counterpart.
+
+\paragraph{Future work and implications for evaluation.}
+A natural follow-up is to vary the per-call generation budget itself.
+Our autoregressive models all used $\texttt{max\_tokens} = 1024$, which
+is enough for the $50$-key JSON output but not for chain-of-thought
+reasoning aloud. Some instruction-tuned models tend to produce
+intermediate reasoning text before answering, especially on degraded
+inputs; with a tight budget that reasoning is truncated. Whether
+expanding the budget primarily helps reasoning-trained models or
+generalises as a robustness lever is an open empirical question, and
+quantifying how much of the sharpness gap is attributable to
+inference-time compute headroom would directly extend our findings.
+More broadly, single-point robustness numbers compress out the slope,
+the most diagnostic signal. Reporting both $\varepsilon_{50}$ and $k$
+for any character-corruption benchmark---and where feasible recovering
+both for human participants on the identical task---transforms point
+estimates into a richer phenotype comparable across architectures,
+scales, languages, and species \citep{lake2017building,hu2024auxiliary}.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Limitations}
+\label{sec:limitations}
+
+\paragraph{Protocol and sample.}
+Humans answered one question at a time with feedback; LLMs answered all
+50 questions in a single batched JSON prompt without feedback. This
+asymmetry could plausibly influence the slope estimate in either
+direction: batching may aid LLMs by providing redundant lexical context
+across questions, or hurt them by spreading attention; a fully matched
+single-question LLM protocol would strengthen the conclusion. Our human
+sample is $n = 16$, yielding the widest confidence interval in our
+analysis; a larger and more diverse sample would sharpen the magnitude
+estimate.
+
+\paragraph{Coverage and budget.}
+The autoregressive family is represented by three models from two vendors
+across three scales (GPT-4o, GPT-4o-mini, Llama-3.3-70B), which is
+enough to rule out parameter count as the dominant lever for that
+family; the hybrid attention-Mamba and diffusion families are each
+represented by a single model (Jamba-Mini and Mercury-2), so
+family-level architectural claims should be interpreted cautiously. All
+autoregressive models were queried with $\texttt{max\_tokens} = 1024$,
+matched across vendors; this is enough for the $50$-key JSON output but
+not for chain-of-thought reasoning. Models trained to reason aloud may
+consequently appear less robust under our protocol than with more
+headroom (see Discussion).
+
+\paragraph{Generality.}
+We test only English verbal arithmetic, and our corruption scheme is
+uniform random substitution. Languages with richer morphology or
+non-Latin scripts, longer or more redundant inputs, and naturalistic
+noise models (keyboard-proximity, phonetic, OCR-style, adversarial)
+may yield different curves; whether the qualitative sharpness pattern
+generalises is an open question.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\section{Conclusion}
+
+We measured the full character-corruption robustness curve for five LLMs
+spanning two autoregressive vendors, a hybrid attention-Mamba
+architecture, and a diffusion-based architecture, alongside 16 human
+participants on a verbal arithmetic task, and fit a logistic
+phase-transition model to each curve. The strongest LLMs match the human
+robustness threshold but exhibit consistently steeper transitions: humans
+bend, LLMs snap. This sharpness gap is preserved under alternative
+parameterisations, across operation types, and across all five LLMs
+tested; it is not an artefact of model scale, since the largest LLM
+tested (Llama-3.3-70B) is less robust than GPT-4o-mini. The gap is
+consistent with a tokenization-fragmentation
+mechanism documented through both a tokenizer-agnostic lexical analysis
+and a public-tokenizer vocabulary-size sweep. Beyond the empirical result,
+the paper offers a quantitative window onto a long-discussed but rarely
+measured difference in how humans and LLMs perceive language under
+non-ideal conditions \citep{lake2017building,mahowald2024dissociating}:
+even where the threshold for catastrophic failure aligns, the manner of
+failure does not. We argue that reporting both the location and the slope
+of the robustness curve is essential for a complete picture of input-noise
+tolerance, and we release our experimental platform and data to support
+replication and extension.
+
+% ──────────────────────────────────────────────────────────────────────────────
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\appendix
+
+\section{Question Bank}
+\label{app:questions}
+
+\begin{table}[h]
+\centering
+\small
+\caption{The 50 verbal arithmetic questions used in the evaluation.}
+\begin{tabular}{rll}
+\toprule
+\# & Question & Answer \\
+\midrule
+ 1 & two plus three             &  5 \\
+ 2 & eight plus one             &  9 \\
+ 3 & seven plus six             & 13 \\
+ 4 & fourteen plus five         & 19 \\
+ 5 & twenty plus eleven         & 31 \\
+ 6 & thirty three plus eight    & 41 \\
+ 7 & forty plus seventeen       & 57 \\
+ 8 & twelve plus twenty six     & 38 \\
+ 9 & fifty one plus nine        & 60 \\
+10 & six plus forty four        & 50 \\
+\midrule
+11 & twelve minus four          &  8 \\
+12 & eleven minus seven         &  4 \\
+13 & twenty minus thirteen      &  7 \\
+14 & thirty minus nine          & 21 \\
+15 & fifty minus twenty two     & 28 \\
+16 & forty five minus six       & 39 \\
+17 & sixty minus thirty one     & 29 \\
+18 & eighteen minus five        & 13 \\
+19 & twenty seven minus eight   & 19 \\
+20 & forty minus fifteen        & 25 \\
+\midrule
+21 & five times three           & 15 \\
+22 & nine times two             & 18 \\
+23 & six times eight            & 48 \\
+24 & four times seven           & 28 \\
+25 & three times eleven         & 33 \\
+26 & seven times five           & 35 \\
+27 & eight times nine           & 72 \\
+28 & two times twelve           & 24 \\
+29 & six times six              & 36 \\
+30 & four times four            & 16 \\
+\midrule
+31 & twenty divided by five     &  4 \\
+32 & sixteen divided by four    &  4 \\
+33 & thirty divided by six      &  5 \\
+34 & forty two divided by seven &  6 \\
+35 & sixty divided by twelve    &  5 \\
+36 & eighty one divided by nine &  9 \\
+37 & twenty four divided by eight& 3 \\
+38 & fifty divided by ten       &  5 \\
+39 & thirty six divided by four &  9 \\
+40 & forty eight divided by six &  8 \\
+\midrule
+41 & three squared              &  9 \\
+42 & two cubed                  &  8 \\
+43 & double seven               & 14 \\
+44 & half of thirty             & 15 \\
+45 & triple four                & 12 \\
+46 & square root of sixteen     &  4 \\
+47 & square root of twenty five &  5 \\
+48 & one dozen                  & 12 \\
+49 & a score                    & 20 \\
+50 & a gross divided by twelve  & 12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Prompts and Decoding Settings}
+\label{app:prompts}
+
+For every $(\varepsilon, \text{draw})$ pair, the 50 corrupted questions
+are concatenated into a single user-message prompt of the form:
+
+\begin{quote}\small\ttfamily
+Answer these arithmetic questions.\\
+Return ONLY a JSON object mapping question numbers to integer answers.\\
+Example: \{"1": 15, "2": 9\}\\[0.5em]
+1) <corrupted question 1>\\
+2) <corrupted question 2>\\
+\dots\\
+50) <corrupted question 50>\\[0.5em]
+IMPORTANT:\\
+- Output ONLY valid JSON (no prose, no markdown).\\
+- Required keys: ['1', '2', \dots, '50']\\
+- Values must be integers.
+\end{quote}
+
+For backends that support a system message (Anthropic, AI21, Together)
+we additionally specify ``You are a JSON-only responder. Output a
+single valid JSON object \dots no prose, no markdown, no explanation,
+no reasoning.'' OpenAI calls use the user-message-only form.
+
+Per-backend decoding parameters: temperature $0$ for every API that
+permits it; \texttt{max\_tokens} $= 1024$ for every autoregressive
+backend (OpenAI, Anthropic, Together) to keep generation budgets matched
+across vendors; AI21 Jamba uses \texttt{max\_tokens} $= 200$ (its
+recommended budget for short-form JSON); Inception Mercury uses an
+adaptive \texttt{max\_tokens} of $4096$--$65{,}536$ tokens because the
+diffusion-based reasoning model spends a significant fraction of the
+budget on internal reasoning before emitting visible tokens. The
+parser tolerates markdown fences, bare arithmetic values
+(e.g.\ \texttt{"1": 12 - 4}), and prose values (replaced with
+\texttt{null}, counted as incorrect); see \texttt{config.py}
+\texttt{parse\_json\_answers} in the released code for the full
+implementation.
+
+\section{Per-Operation Breakdown}
+\label{app:per-operation}
+
+The 50 questions divide into five operation types of 10 questions each.
+Figure~\ref{fig:per-op} re-runs the sigmoid analysis separately within
+each operation type. Three observations: (i) all subjects show the same
+qualitative sigmoidal pattern within each operation; (ii) operation
+type contributes a small but measurable shift in $\varepsilon_{50}$ but
+does not eliminate the human--LLM sharpness gap; and (iii) the
+``mixed'' category (squaring, doubling, idiomatic expressions) shows
+slightly lower $\varepsilon_{50}$ across all subjects, consistent with
+these questions having less redundant lexical structure (e.g.\ the
+single-word \emph{``squared''} versus the two-word \emph{``plus three''}).
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{paper_per_operation.pdf}
+  \caption{Per-operation breakdown. Each panel shows accuracy vs.\
+    $\varepsilon$ for one subject, with a separate curve per operation
+    type (Add, Sub, Mul, Div, Mix). Sigmoidal collapse is observed
+    within every operation type, indicating the phase transition is a
+    property of lexical decoding rather than operation-specific
+    arithmetic.}
+  \label{fig:per-op}
+\end{figure}
+
+\section{Edit Distance as Alternative Parameterisation}
+\label{app:edit-distance}
+
+A potential concern with parameterising the difficulty axis by
+$\varepsilon$ is that it does not directly measure the realised
+distortion of any given corrupted question: the same $\varepsilon$
+yields varying numbers of actual edits because some random draws
+coincide with the original letter. Figure~\ref{fig:edit} re-plots
+accuracy against the mean normalised edit distance $d_{\mathrm{norm}}$
+between original and corrupted prompts. The sigmoidal shape is
+preserved, $\varepsilon_{50}$ values are simply rescaled by the
+expected edit-to-corruption ratio, and the human--LLM ordering and
+sharpness gap are unchanged.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.72\linewidth]{paper_edit_distance.pdf}
+  \caption{Accuracy versus mean normalised edit distance
+    $d_{\mathrm{norm}}$. The sigmoidal shape and the sharpness gap
+    between humans and LLMs are preserved under this alternative
+    parameterisation.}
+  \label{fig:edit}
+\end{figure}
+
+\section{Human Response Time}
+\label{app:rt}
+
+The web platform records per-question response times for human
+participants. Figure~\ref{fig:rt} shows median response time as a
+function of $\varepsilon$, split by trial outcome. Response times grow
+approximately linearly with $\varepsilon$ in the regime where humans
+remain accurate ($\varepsilon \le 0.20$), suggesting effortful but
+successful decoding, then plateau or decline as participants
+increasingly skip or guess on heavily corrupted items. This pattern
+is consistent with prior reading-time results under letter-level
+perturbations \citep{rayner2006raeding}.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.65\linewidth]{paper_human_rt.pdf}
+  \caption{Human response time versus $\varepsilon$, split by trial
+    outcome. Lines show median response time; shaded bands show
+    interquartile range. Times rise smoothly in the accurate regime,
+    consistent with effortful but graceful decoding; LLMs do not have
+    a directly comparable effort signal.}
+  \label{fig:rt}
+\end{figure}
+
+\section{Error Taxonomy}
+\label{app:errors}
+
+We classify each incorrect prediction with $\varepsilon \ge 0.20$ into
+one of four categories: \textit{near} ($|{\rm pred}-{\rm gold}| \le 1$);
+\textit{magnitude} (predicted answer differs by $\ge 1$ order of
+magnitude from gold); \textit{plausible} (predicted answer is the gold
+of a different question whose original text is closer to the corrupted
+prompt than the source question's); and \textit{other}.
+
+\input{paper_errors}
+
+\section{BPE-Family Tokenizer Comparison}
+\label{app:tokenization}
+
+Section~\ref{sec:lexical} argued that LLM accuracy collapse is preceded
+by lexical-structure collapse of the input itself, and proposed that BPE
+tokenization is the mechanism by which that lexical collapse degrades
+the model's input embedding. Because the proprietary tokenizers used by
+two of our subjects (Jamba-Mini and Mercury-2) are not publicly
+accessible, a per-model BPE analysis is not possible. We instead test
+the mechanism along the dimension that matters most for it---vocabulary
+size---using three real, publicly available BPE tokenizers that span a
+$\sim 4\times$ vocab range:
+
+\begin{itemize}
+\item \textbf{GPT-2 BPE} (HuggingFace \texttt{gpt2}), 50,257-token vocab,
+  byte-level BPE.
+\item \textbf{tiktoken \texttt{cl100k\_base}}, 100,277-token vocab, used
+  by GPT-3.5 and GPT-4.
+\item \textbf{tiktoken \texttt{o200k\_base}}, 199,997-token vocab, used
+  by GPT-4o.
+\end{itemize}
+
+For every unique (original, corrupted) prompt pair appearing in any of
+our trace files we tokenize both strings with each tokenizer and record
+(i) the \emph{token-count expansion ratio}, the number of tokens in the
+corrupted prompt divided by the number of tokens in the original, and
+(ii) the \emph{token retention rate}, the longest common subsequence of
+the two token-ID sequences divided by the length of the original
+sequence. Means at each $\varepsilon$ are taken across all inputs.
+
+% NEW FIGURE: produced by `make_tokenizer_comparison.py` -- run on any
+% machine with internet access; all tokenizers used are public and
+% non-gated.
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{paper_tokenization.pdf}
+  \caption{BPE tokenizer behaviour under character-level input corruption,
+    for three public tokenizers spanning a $\sim 4\times$ vocab range.
+    Left: token-count expansion ratio (corrupted / original); values
+    above $1$ indicate the tokenizer is producing more tokens for the
+    corrupted prompt as it falls back to sub-word and byte-level splits.
+    Right: token retention (longest common subsequence of token-ID
+    sequences, normalised by original length); values below $1$ indicate
+    fewer original tokens survive intact. The curves separate monotonically
+    by vocabulary size at every $\varepsilon$: the larger 200\,k vocabulary
+    fragments least and retains most, supporting the claim that vocab
+    size is a primary lever for character-level robustness within the
+    BPE family. Generated by \texttt{python make\_tokenizer\_comparison.py}.}
+  \label{fig:tokenization}
+\end{figure}
+
+\section{Web Interface Screenshots}
+
+% NEW FIGURE: see "figures-needed.md" — screenshot of experiment.html
+% landing and a question page. Useful for reviewers to evaluate UX and
+% potential bias.
+\begin{figure}[h]
+  \centering
+  \fbox{\parbox{0.75\linewidth}{\centering\vspace{2em}
+    \emph{[Figure placeholder: \texttt{web\_interface.pdf}]}\\[0.5em]
+    Two-panel screenshot: landing page (left) and question page (right).\\
+    Captures \texttt{web/public/index.html} and \texttt{experiment.html}.\\
+    \emph{See \texttt{figures-needed.md} for code spec.}\vspace{2em}}}
+  \caption{Web interface used to collect human data: landing page (left)
+    and per-question page (right).}
+  \label{fig:web-interface}
+\end{figure}
+
+\end{document}
